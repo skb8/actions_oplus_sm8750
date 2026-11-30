@@ -201,8 +201,12 @@ jobs:
           mkdir -p kernel_workspace/zyc-clang kernel_workspace/build-tools
           cd kernel_workspace
 
-          sudo apt-get install -y --no-install-recommends -o Dpkg::Use-Pty=0 \
-            libelf-dev libxml2 dos2unix pahole cmake &
+          (
+            sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update &&
+            sudo apt-get -o Acquire::Retries=3 -o Dpkg::Use-Pty=0 install -y --no-install-recommends \
+              libelf-dev libxml2 dos2unix pahole cmake
+          ) &
+          dependencies_pid=$!
 
           echo "Cloning source repository..."
           curl -L https://github.com/palazik/android_kernel_common_oneplus_sm8750/archive/refs/heads/${{ env.KERNEL_FULL_VERSION }}_oneplus13_coloros16.zip \
@@ -210,6 +214,7 @@ jobs:
           unzip -q common.zip &&
           mv android_kernel_common_oneplus_sm8750-* common &&
           rm -f common.zip &
+          source_pid=$!
 
           if [ "${{ steps.clang-cache.outputs.cache-hit }}" != "true" ]; then
             echo "Cache miss — downloading ZyCromerZ Clang 19..."
@@ -222,6 +227,7 @@ jobs:
           else
             echo "Clang restored from cache, skipping download."
           fi &
+          clang_pid=$!
 
           if [ "${{ steps.buildtools-cache.outputs.cache-hit }}" != "true" ]; then
             echo "Cache miss — cloning build-tools..."
@@ -230,8 +236,12 @@ jobs:
           else
             echo "build-tools restored from cache, skipping clone."
           fi &
+          build_tools_pid=$!
 
-          wait
+          wait "$dependencies_pid"
+          wait "$source_pid"
+          wait "$clang_pid"
+          wait "$build_tools_pid"
 
           echo "Removing ABI protection & dirty suffix..."
           rm common/android/abi_gki_protected_exports_* || true
